@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
+import { IsIn, IsISO8601, IsOptional, IsString, Length, Matches, MaxLength, ValidateIf } from 'class-validator';
 
 export class UpdateProfileDto {
   @IsOptional()
@@ -14,6 +14,29 @@ export class UpdateProfileDto {
 }
 
 export class DeleteAccountDto {
+  @IsString()
+  @MaxLength(128)
+  password: string;
+
+  @IsOptional()
+  @Matches(/^\d{6}$/)
+  code?: string;
+}
+
+export class PurgeDataDto {
+  @IsIn(['all', 'range'])
+  scope: 'all' | 'range';
+
+  @ValidateIf((o: PurgeDataDto) => o.scope === 'range')
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @ValidateIf((o: PurgeDataDto) => o.scope === 'range')
+  @IsISO8601({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
+
   @IsString()
   @MaxLength(128)
   password: string;

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Patch, Post, Res, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Patch, Post, Res, UnauthorizedException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Response } from 'express';
@@ -10,8 +10,9 @@ import { PasswordService } from '../auth/password.service.js';
 import { CryptoService } from '../common/crypto/crypto.service.js';
 import { ClientIp, CurrentUser } from '../common/decorators/index.js';
 import { User } from '../database/entities/index.js';
+import { ImportsService } from '../imports/imports.service.js';
 import { TransactionsService } from '../transactions/transactions.service.js';
-import { DeleteAccountDto, UpdateProfileDto } from './dto/users.dto.js';
+import { DeleteAccountDto, PurgeDataDto, UpdateProfileDto } from './dto/users.dto.js';
 import { nameAad, toProfile } from './user-profile.js';
 
 @Controller('me')
@@ -23,6 +24,7 @@ export class UsersController {
     private readonly auth: AuthService,
     private readonly audit: AuditService,
     private readonly txs: TransactionsService,
+    private readonly imports: ImportsService,
   ) {}
 
   @Get()
@@ -56,6 +58,20 @@ export class UsersController {
   async export(@CurrentUser() user: User, @ClientIp() ip: string) {
     await this.audit.log({ action: 'user.data_exported', userId: user.id, actorId: user.id, ip });
     return { profile: toProfile(user, this.crypto), transactions: await this.txs.load(user) };
+  }
+
+  /** Deletes the user's movements (all, or a date range) but keeps the account. Needs the password again. */
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('data/delete')
+  async purgeData(@CurrentUser() user: User, @Body() dto: PurgeDataDto, @ClientIp() ip: string) {
+    if (!(await this.passwords.verify(user.passwordHash, dto.password))) throw new UnauthorizedException('INVALID_CREDENTIALS');
+    if (user.totpEnabled && !(dto.code && (await this.auth.consumeTotp(user, dto.code)))) throw new UnauthorizedException('MFA_INVALID');
+    let range: { from: string; to: string } | null = null;
+    if (dto.scope === 'range') {
+      if (!dto.from || !dto.to || dto.from > dto.to) throw new BadRequestException('INVALID_RANGE');
+      range = { from: dto.from, to: dto.to };
+    }
+    return this.imports.purge(user, range, ip);
   }
 
   /** GDPR: right to erasure. Deleting the wrapped key crypto-shreds any backup copy. */

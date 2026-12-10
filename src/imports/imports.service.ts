@@ -167,4 +167,47 @@ export class ImportsService {
     }
     await this.audit.log({ action: 'import.deleted', userId: user.id, actorId: user.id, ip, meta: { importId: id } });
   }
+
+  /**
+   * Deletes the user's transactions, all of them or those dated within [from, to].
+   * Import batches left empty are removed; partly emptied ones get their counts and period
+   * recomputed and forget their file hash, so the same file can be imported again
+   * (row-level de-duplication still prevents doubles).
+   */
+  async purge(user: User, range: { from: string; to: string } | null, ip: string) {
+    const deleted = await this.txs.manager.transaction(async (em) => {
+      const res = range
+        ? await em.delete(Transaction, { userId: user.id, date: Between(range.from, range.to) })
+        : await em.delete(Transaction, { userId: user.id });
+      await em.query(
+        `DELETE FROM import_batches b WHERE b.user_id = $1
+           AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.import_id = b.id)`,
+        [user.id],
+      );
+      if (range) {
+        await em.query(
+          `UPDATE import_batches b SET
+             rows_imported = s.n, period_start = s.lo, period_end = s.hi,
+             file_hash = CASE WHEN s.n < b.rows_imported THEN 'purged-' || b.id::text ELSE b.file_hash END
+           FROM (SELECT import_id, COUNT(*)::int AS n, MIN(date) AS lo, MAX(date) AS hi
+                   FROM transactions WHERE user_id = $1 GROUP BY import_id) s
+           WHERE b.user_id = $1 AND s.import_id = b.id`,
+          [user.id],
+        );
+      }
+      return res.affected ?? 0;
+    });
+    const onboarding = await this.onboardingStatus(user);
+    if (!onboarding.completed && user.onboardingCompleted) {
+      await this.users.update(user.id, { onboardingCompleted: false });
+    }
+    await this.audit.log({
+      action: 'data.purged',
+      userId: user.id,
+      actorId: user.id,
+      ip,
+      meta: { scope: range ? 'range' : 'all', deleted },
+    });
+    return { deleted, onboarding };
+  }
 }
