@@ -50,9 +50,26 @@ export class SeedService implements OnApplicationBootstrap {
       return;
     }
     if (!PASSWORD_REGEX.test(password)) {
-      throw new Error('SUPERADMIN_PASSWORD does not meet the password policy (12+ chars, upper, lower, digit, symbol)');
+      // Do not take the whole app down: log what is missing (never the value) and carry on without a superadmin.
+      this.logger.error(
+        `Superadmin NOT created: SUPERADMIN_PASSWORD fails the password policy (${passwordPolicyGaps(password).join(', ')}). ` +
+          'Fix the variable and restart.',
+      );
+      return;
     }
     await this.auth.createUser({ email, password, name: 'Superadmin', language: 'es', role: 'superadmin' });
     this.logger.log('Superadmin created. Remove SUPERADMIN_PASSWORD from the environment now.');
   }
+}
+
+/** Which password rules a value breaks, described without revealing it. */
+export function passwordPolicyGaps(password: string): string[] {
+  const gaps: string[] = [];
+  if (password.length < 12) gaps.push(`needs 12+ characters, has ${password.length}`);
+  if (password.length > 128) gaps.push('needs at most 128 characters');
+  if (!/[a-z]/.test(password)) gaps.push('needs a lowercase letter');
+  if (!/[A-Z]/.test(password)) gaps.push('needs an uppercase letter');
+  if (!/\d/.test(password)) gaps.push('needs a digit');
+  if (!/[^A-Za-z0-9]/.test(password)) gaps.push('needs a symbol such as ! or #');
+  return gaps;
 }
