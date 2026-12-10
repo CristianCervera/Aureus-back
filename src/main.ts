@@ -99,6 +99,9 @@ function serveWebApp(app: NestExpressApplication, webDir: string) {
   });
   app.use((req: { method: string; path: string }, res: { setHeader(k: string, v: string): void; sendFile(p: string): void }, next: () => void) => {
     if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api')) return next();
+    // A missing file (an old bundle after a deploy, say) must 404, not turn into the HTML page:
+    // the service worker would otherwise cache index.html under a script's name.
+    if (/\.[a-z0-9]+$/i.test(req.path)) return next();
     res.setHeader('Cache-Control', 'no-store');
     res.sendFile(index);
   });
