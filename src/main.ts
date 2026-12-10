@@ -93,7 +93,7 @@ function serveWebApp(app: NestExpressApplication, webDir: string) {
     index: false,
     setHeaders: (res, filePath) => {
       // Hashed bundles can be cached forever; everything else is revalidated.
-      const hashed = /-[A-Z0-9]{8,}\.(js|css)$/.test(filePath);
+      const hashed = /-[A-Za-z0-9_]{8,}\.(js|css)$/.test(filePath);
       res.setHeader('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
     },
   });

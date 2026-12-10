@@ -56,3 +56,7 @@ secrets manager / KMS, enable `DATABASE_SSL`, restrict the DB user, and back up 
 Excel (`.xlsx`, `.xls`, including the HTML "xls" many banks produce), CSV and PDF statements.
 Column headers are detected automatically in Spanish and English (`Fecha`, `Concepto`, `Importe`, `Cargo/Abono`,
 `Debit/Credit`, `Saldo`...). In PDFs, movements are rebuilt line by line and the sign is inferred from the running balance.
+
+## Deploy
+
+Free deploy on Render + Neon: see [DEPLOY.md](DEPLOY.md) (`render.yaml` blueprint, single service serving API + web).
