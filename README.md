@@ -9,7 +9,7 @@ Stack: **NestJS 12** (TypeScript, ESM) · **PostgreSQL 16** · TypeORM · Argon2
 
 ```bash
 cp .env.example .env              # fill in every secret (see below)
-createdb aureus                   # or point DATABASE_URL to any PostgreSQL 14+
+docker compose up -d              # local PostgreSQL 16 (or point DATABASE_URL to yours)
 npm install
 npm run start:dev                 # migrations run automatically on boot
 ```

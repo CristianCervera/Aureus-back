@@ -79,6 +79,8 @@ export class AuthService {
 
   async register(dto: RegisterDto, meta: RequestMeta): Promise<SessionTokens> {
     const user = await this.createUser(dto);
+    user.lastLoginAt = new Date();
+    await this.users.update(user.id, { lastLoginAt: user.lastLoginAt });
     await this.audit.log({ action: 'user.register', userId: user.id, actorId: user.id, ip: meta.ip });
     return this.startSession(user, meta);
   }
