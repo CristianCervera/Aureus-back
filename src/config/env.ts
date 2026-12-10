@@ -19,6 +19,7 @@ export interface AppEnv {
   SUPERADMIN_EMAIL?: string;
   SUPERADMIN_PASSWORD?: string;
   MAX_UPLOAD_MB: number;
+  WEB_DIR: string;
 }
 
 function required(raw: Record<string, unknown>, key: string): string {
@@ -42,8 +43,8 @@ function key32(raw: Record<string, unknown>, name: string): Buffer {
 export function validateEnv(raw: Record<string, unknown>): AppEnv {
   const nodeEnv = (raw.NODE_ENV as AppEnv['NODE_ENV']) ?? 'development';
   const jwtSecret = required(raw, 'JWT_ACCESS_SECRET');
-  if (jwtSecret.length < 48) {
-    throw new Error('JWT_ACCESS_SECRET must be at least 48 characters long');
+  if (jwtSecret.length < 43) {
+    throw new Error('JWT_ACCESS_SECRET must be at least 43 characters long (256 bits)');
   }
   const keys = ['DATA_ENCRYPTION_KEY', 'HMAC_KEY', 'PASSWORD_PEPPER', 'JWT_ACCESS_SECRET'];
   const values = keys.map((k) => required(raw, k));
@@ -73,6 +74,7 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
     SUPERADMIN_EMAIL: (raw.SUPERADMIN_EMAIL as string | undefined)?.trim().toLowerCase(),
     SUPERADMIN_PASSWORD: raw.SUPERADMIN_PASSWORD as string | undefined,
     MAX_UPLOAD_MB: Number(raw.MAX_UPLOAD_MB ?? 10),
+    WEB_DIR: String(raw.WEB_DIR ?? 'web'),
   };
 }
 
