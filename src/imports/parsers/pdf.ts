@@ -4,7 +4,8 @@ import { MAX_ROWS, ParseError, type ParsedTransaction } from './types.js';
 
 const MAX_PAGES = 60;
 const DATE_RE = /^(\d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-zÁÉÍÓÚáéíóú]{3,10}\.?\s+\d{2,4})\b/;
-const AMOUNT = String.raw`[-−+]?\(?\d{1,3}(?:[.,\s]\d{3})*[.,]\d{2}\)?-?(?:\s?(?:€|EUR))?`;
+// "1.850,00", "1 850,00" and also "1850,00" (many banks print no thousands separator).
+const AMOUNT = String.raw`[-−+]?\(?(?:\d{1,3}(?:[.,\s]\d{3})+|\d+)[.,]\d{2}\)?-?(?:\s?(?:€|EUR))?`;
 const TRAILING_AMOUNTS = new RegExp(`(?:\\s+(${AMOUNT}))(?:\\s+(${AMOUNT}))?\\s*$`);
 const INCOME_HINTS = [
   'nomina', 'salario', 'abono', 'ingreso', 'transferencia recibida', 'transf. recibida', 'devolucion', 'reembolso',
@@ -26,17 +27,23 @@ export async function extractPdfLines(buffer: Buffer): Promise<string[]> {
     for (let p = 1; p <= pages; p++) {
       const page = await pdf.getPage(p);
       const content = await page.getTextContent();
-      const rows = new Map<number, { x: number; str: string; w: number }[]>();
-      for (const item of content.items as { str?: string; transform?: number[]; width?: number }[]) {
-        if (!item.str?.trim() || !item.transform) continue;
-        const y = Math.round(item.transform[5] / 3) * 3;
-        const arr = rows.get(y) ?? [];
-        arr.push({ x: item.transform[4], str: item.str, w: item.width ?? 0 });
-        rows.set(y, arr);
+      // Group text items into visual rows. Items of one row can differ by a point or two in y,
+      // so cluster with a tolerance instead of rounding (rounding splits rows at bucket edges).
+      const items = (content.items as { str?: string; transform?: number[]; width?: number }[])
+        .filter((it) => it.str?.trim() && it.transform)
+        .map((it) => ({ x: it.transform![4], y: it.transform![5], str: it.str!, w: it.width ?? 0 }))
+        .sort((a, b) => b.y - a.y || a.x - b.x);
+      const rows: { y: number; items: typeof items }[] = [];
+      for (const it of items) {
+        const row = rows.at(-1); // items are sorted top to bottom, so only the last row can match
+        if (row && row.y - it.y <= 3) {
+          row.items.push(it);
+          row.y += (it.y - row.y) / row.items.length; // running mean of the row's baseline
+        } else rows.push({ y: it.y, items: [it] });
       }
-      const ys = [...rows.keys()].sort((a, b) => b - a);
-      for (const y of ys) {
-        const items = rows.get(y)!.sort((a, b) => a.x - b.x);
+      rows.sort((a, b) => b.y - a.y);
+      for (const row of rows) {
+        const items = row.items.sort((a, b) => a.x - b.x);
         let line = '';
         let lastEnd = -Infinity;
         for (const it of items) {
@@ -66,41 +73,61 @@ export function parsePdfLines(lines: string[], now = new Date()): ParsedTransact
   const year = guessYear(lines) ?? now.getUTCFullYear();
   const order = detectDayOrder(lines.map((l) => l.match(DATE_RE)?.[1]));
   const out: (ParsedTransaction & { balance: number | null; signed: boolean })[] = [];
-  let last: (typeof out)[number] | null = null;
+  let last = null as (typeof out)[number] | null; // also set inside addRow
   let openingBalance: number | null = null;
+
+  const yearless = (text: string) => /^\d{1,2}[-/.]\d{1,2}$/.test(text.trim());
+  const today = now.toISOString().slice(0, 10);
+  // A date line whose amounts are printed on a following line (wrapped concepts).
+  let pending: { date: string; text: string; lines: number } | null = null;
+
+  const addRow = (date: string, rest: string): boolean => {
+    const am = rest.match(TRAILING_AMOUNTS);
+    if (!am) return false;
+    const description = cleanDescription(rest.slice(0, am.index).trim());
+    if (/^(saldo|balance)/i.test(normalizeText(description)) && !out.length) {
+      openingBalance = parseAmount(am[2] ?? am[1]);
+      return true;
+    }
+    if (!description || /^(saldo|balance|total)/i.test(normalizeText(description))) return true;
+    const amountText = am[1];
+    const cents = parseAmount(amountText);
+    const balance = am[2] ? parseAmount(am[2]) : null;
+    if (!cents) return true;
+    const signed = /^[-−+(]|-$/.test(amountText.trim().replace(/(€|EUR)$/i, '').trim());
+    last = { date, description, amountCents: cents, balance, signed };
+    out.push(last);
+    if (out.length > MAX_ROWS) throw new ParseError('TOO_MANY_ROWS');
+    return true;
+  };
 
   for (const raw of lines) {
     const line = raw.trim();
     const dm = line.match(DATE_RE);
     if (!dm) {
+      if (pending) {
+        // Amounts on a later line: "28/11 TRANSFERENCIA NOMINA" + "ACME SL 1.850,00 2.850,00".
+        if (addRow(pending.date, `${pending.text} ${line}`)) pending = null;
+        else if (++pending.lines > 3 || /saldo|balance|total|pagina|page/i.test(line)) pending = null;
+        else pending.text = `${pending.text} ${line}`;
+        continue;
+      }
       // Continuation of the previous description (multi-line concepts).
-      if (last && line && line.length < 80 && !TRAILING_AMOUNTS.test(line) && !/saldo|balance|total|pagina|page/i.test(line)) {
+      if (last && line && line.length < 80 && !TRAILING_AMOUNTS.test(` ${line}`) && !/saldo|balance|total|pagina|page/i.test(line)) {
         last.description = cleanDescription(`${last.description} ${line}`);
       }
       last = null;
       continue;
     }
-    const date = parseDate(dm[1], order, year);
+    pending = null;
+    let date = parseDate(dm[1], order, year);
     if (!date) continue;
+    // "28/12" on a statement printed in January belongs to the previous year.
+    if (yearless(dm[1]) && date > today) date = parseDate(dm[1], order, year - 1) ?? date;
     let rest = line.slice(dm[0].length).trim();
     const second = rest.match(DATE_RE);
     if (second) rest = rest.slice(second[0].length).trim();
-    const am = rest.match(TRAILING_AMOUNTS);
-    if (!am) continue;
-    const description = cleanDescription(rest.slice(0, am.index).trim());
-    if (/^(saldo|balance)/i.test(normalizeText(description)) && !out.length) {
-      openingBalance = parseAmount(am[2] ?? am[1]);
-      continue;
-    }
-    if (!description || /^(saldo|balance|total)/i.test(normalizeText(description))) continue;
-    const amountText = am[1];
-    const cents = parseAmount(amountText);
-    const balance = am[2] ? parseAmount(am[2]) : null;
-    if (!cents) continue;
-    const signed = /^[-−+(]|-$/.test(amountText.trim().replace(/(€|EUR)$/i, '').trim());
-    last = { date, description, amountCents: cents, balance, signed };
-    out.push(last);
-    if (out.length > MAX_ROWS) throw new ParseError('TOO_MANY_ROWS');
+    if (!addRow(date, rest) && rest) pending = { date, text: rest, lines: 0 };
   }
 
   // Resolve the sign of unsigned amounts using the running balance, then keywords.

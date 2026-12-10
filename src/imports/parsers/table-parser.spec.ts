@@ -48,4 +48,28 @@ describe('parsePdfLines', () => {
       { date: '2026-10-06', description: 'BIZUM A JUAN', amountCents: -2000 },
     ]);
   });
+
+  const now = new Date('2026-12-10');
+
+  it('reads amounts over 1,000 written without a thousands separator (payrolls)', () => {
+    const res = parsePdfLines(
+      ['Saldo anterior 1.000,00', '28/11/2026 28/11/2026 NOMINA ACME SL 1850,00 2850,00', '29/11/2026 MERCADONA 50,00 2800,00'],
+      now,
+    );
+    expect(res).toEqual([
+      { date: '2026-11-28', description: 'NOMINA ACME SL', amountCents: 185000 },
+      { date: '2026-11-29', description: 'MERCADONA', amountCents: -5000 },
+    ]);
+  });
+
+  it('joins a concept whose amounts are printed on the next line', () => {
+    const res = parsePdfLines(['28/11/2026 TRANSFERENCIA NOMINA', 'ACME SL 1.850,00 2.850,00', '29/11/2026 MERCADONA -50,00 2.800,00'], now);
+    expect(res[0]).toEqual({ date: '2026-11-28', description: 'TRANSFERENCIA NOMINA ACME SL', amountCents: 185000 });
+    expect(res).toHaveLength(2);
+  });
+
+  it('puts yearless dates that would fall in the future into the previous year', () => {
+    const res = parsePdfLines(['Extracto 2026', '28/12 NOMINA ACME 1.850,00', '05/01 MERCADONA -50,00'], new Date('2026-01-10'));
+    expect(res.map((r) => r.date)).toEqual(['2025-12-28', '2026-01-05']);
+  });
 });
