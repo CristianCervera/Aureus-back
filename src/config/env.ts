@@ -51,12 +51,21 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
   if (new Set(values).size !== values.length) {
     throw new Error('Each secret (encryption, HMAC, pepper, JWT) must be different');
   }
-  const origins = String(raw.CORS_ORIGINS ?? 'http://localhost:4200')
+  // Render exposes the public URL of the service as RENDER_EXTERNAL_URL.
+  const fallbackOrigin = (raw.RENDER_EXTERNAL_URL as string | undefined)?.trim() || 'http://localhost:4200';
+  const configured = String(raw.CORS_ORIGINS ?? '').trim();
+  const origins = (configured || fallbackOrigin)
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
-  if (nodeEnv === 'production' && origins.some((o) => !o.startsWith('https://'))) {
-    throw new Error('In production every CORS origin must use https');
+  if (nodeEnv === 'production') {
+    const bad = origins.filter((o) => !/^https:\/\/[^/\s]+$/.test(o));
+    if (bad.length) {
+      throw new Error(
+        `In production every CORS origin must look like https://host (got: ${bad.join(', ')}). ` +
+          'Fix CORS_ORIGINS or leave it empty to use RENDER_EXTERNAL_URL.',
+      );
+    }
   }
   return {
     NODE_ENV: nodeEnv,

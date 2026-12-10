@@ -21,10 +21,9 @@ misma URL, y **PostgreSQL gratuito en Neon** (Frankfurt). Así la cookie de sesi
 3. Te pedirá los valores marcados como secretos:
    - `DATABASE_URL`: la cadena de Neon.
    - `SUPERADMIN_EMAIL` y `SUPERADMIN_PASSWORD`: tu cuenta de superadmin (12+ caracteres, mayúscula, minúscula, número y símbolo).
-   - `CORS_ORIGINS`: pon de momento `https://aureus.onrender.com`; lo corriges en el paso 4 si Render te asigna otra URL.
+   - `CORS_ORIGINS`: no hace falta; por defecto se usa la URL que asigna Render.
    - Las claves (`DATA_ENCRYPTION_KEY`, `HMAC_KEY`, `PASSWORD_PEPPER`, `JWT_ACCESS_SECRET`) las genera Render solo.
-4. Cuando termine el primer despliegue, mira la URL del servicio (p. ej. `https://aureus-ab12.onrender.com`).
-   Si no coincide, cambia `CORS_ORIGINS` a esa URL exacta en **Environment** y guarda (redepliega solo).
+4. Cuando termine el despliegue, abre la URL del servicio (p. ej. `https://aureus-ab12.onrender.com`).
 5. Entra en la URL, inicia sesión como superadmin y **activa el 2FA** en Ajustes (obligatorio para administrar).
 6. Borra `SUPERADMIN_PASSWORD` en **Environment**.
 
