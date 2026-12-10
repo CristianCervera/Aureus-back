@@ -154,5 +154,8 @@ export function parsePdfLines(lines: string[], now = new Date()): ParsedTransact
 }
 
 export async function parsePdf(buffer: Buffer): Promise<ParsedTransaction[]> {
-  return parsePdfLines(await extractPdfLines(buffer));
+  const lines = await extractPdfLines(buffer);
+  // A scan or a photo saved as PDF has no text layer: say so instead of "no transactions".
+  if (lines.join('').replace(/\s/g, '').length < 20) throw new ParseError('PDF_NO_TEXT');
+  return parsePdfLines(lines);
 }

@@ -72,4 +72,11 @@ describe('parsePdfLines', () => {
     const res = parsePdfLines(['Extracto 2026', '28/12 NOMINA ACME 1.850,00', '05/01 MERCADONA -50,00'], new Date('2026-01-10'));
     expect(res.map((r) => r.date)).toEqual(['2025-12-28', '2026-01-05']);
   });
+
+  it('reports a PDF with no text layer (a scan or photo) as PDF_NO_TEXT', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { parsePdf } = await import('./pdf.js');
+    const pdf = readFileSync(new URL('./__fixtures__/no-text.pdf', import.meta.url));
+    await expect(parsePdf(pdf)).rejects.toMatchObject({ code: 'PDF_NO_TEXT' });
+  });
 });

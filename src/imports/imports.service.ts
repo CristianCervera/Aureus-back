@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, type Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service.js';
@@ -21,6 +21,7 @@ export interface UploadedFileLike {
 
 @Injectable()
 export class ImportsService {
+  private readonly logger = new Logger(ImportsService.name);
   constructor(
     @InjectRepository(ImportBatch) private readonly batches: Repository<ImportBatch>,
     @InjectRepository(Transaction) private readonly txs: Repository<Transaction>,
@@ -42,7 +43,13 @@ export class ImportsService {
       const rows = kind === 'pdf' ? await parsePdf(file.buffer) : parseSpreadsheet(file.buffer, kind === 'csv');
       return { kind, rows };
     } catch (e) {
-      if (e instanceof ParseError) throw new BadRequestException(e.code);
+      // Only the file type, size and outcome are logged: never its name or contents.
+      const size = `${Math.round(file.size / 1024)} KB`;
+      if (e instanceof ParseError) {
+        this.logger.warn(`Import rejected: ${kind}, ${size}, ${e.code}`);
+        throw new BadRequestException(e.code);
+      }
+      this.logger.error(`Import parser crashed: ${kind}, ${size}: ${(e as Error)?.message}`, (e as Error)?.stack);
       throw new BadRequestException('FILE_UNREADABLE');
     }
   }
